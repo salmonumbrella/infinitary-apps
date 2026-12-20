@@ -1310,7 +1310,7 @@ export class CrewmateCards {
           questionHead,
         )
         .then((result) => {
-          if (!result.ok) this.restoreButtons(taskId, shown);
+          if (!result.ok && !result.localConflict) this.restoreButtons(taskId, shown);
         });
       return true;
     };
