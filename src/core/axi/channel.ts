@@ -621,12 +621,15 @@ export class AxiChannel {
       );
       return;
     }
+    const probeArrived = Date.now();
     const body = await this.readBody(request);
     if (body === undefined) {
       answer(failed("The command's arguments are too long.", "VALIDATION_ERROR", 2));
       return;
     }
     const form = new URLSearchParams(body);
+    if (process.env.INFINITARY_PROBE_TRACE)
+      console.info(`PROBE-HOST ${form.getAll("arg")[0]} handled=${new Date(received).toISOString()} body=${probeArrived - received}+${Date.now() - probeArrived}ms`);
     // A crewmate's shell (Claude's prefix or a Windows `.cmd` launcher) naming
     // its process number: no command runs, and its answer says nothing either
     // way, so the command it runs next starts as it would have.
@@ -674,16 +677,17 @@ export class AxiChannel {
       );
       return;
     }
-    answer(
-      await this.run(grant, {
-        tool,
-        argv: form.getAll("arg"),
-        bin: form.get("bin") || tool,
-        cwd: form.get("cwd") ?? "",
-        deadline,
-        ...(appSpecs ? { toolSpecs: appSpecs } : {}),
-      }),
-    );
+    const probeOutcome = await this.run(grant, {
+      tool,
+      argv: form.getAll("arg"),
+      bin: form.get("bin") || tool,
+      cwd: form.get("cwd") ?? "",
+      deadline,
+      ...(appSpecs ? { toolSpecs: appSpecs } : {}),
+    });
+    if (process.env.INFINITARY_PROBE_TRACE)
+      console.info(`PROBE-HOST ${form.getAll("arg")[0]} answered=${new Date().toISOString()} took=${Date.now() - received}ms`);
+    answer(probeOutcome);
   }
 
   private readBody(request: IncomingMessage): Promise<string | undefined> {

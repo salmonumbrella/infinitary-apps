@@ -56,6 +56,13 @@ const reading: ResourceObservation = {
 let entry: string;
 const stops: (() => unknown)[] = [];
 let traceFile: string | undefined;
+let lagLast = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const lag = now - lagLast - 50;
+  if (lag > 150) console.info(`PROBE-LAG ${Math.round(lag)}ms ending ${new Date().toISOString()}`);
+  lagLast = now;
+}, 50).unref();
 let caseStart = 0;
 const stamp = () => `${new Date().toISOString()} +${Math.round(performance.now() - caseStart)}ms`;
 function dumpTrace(when: string) {

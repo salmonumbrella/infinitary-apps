@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        vm: [1, 2, 3, 4, 5, 6]
+        vm: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
@@ -65,12 +65,22 @@ jobs:
         run: pnpm exec vitest run src/main/windowsPowerShell.integration.test.ts
       - name: Find a heavy run's job after the app that made it exits
         run: pnpm exec vitest run src/core/placed/windowsJobRestart.integration.test.ts
+      - name: Defender and curl on this machine
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, OnAccessProtectionEnabled, BehaviorMonitorEnabled | Format-List
+          (Get-MpPreference).ExclusionPath
+          Get-Command curl.exe -All | Select-Object Source
+      - name: Warm curl (half the machines)
+        if: ${{ matrix.vm > 6 }}
+        run: |
+          for c in /usr/bin/curl /mingw64/bin/curl /c/Windows/System32/curl.exe; do if [ -x "$c" ]; then s=$EPOCHREALTIME; "$c" --version | head -1; echo "$c took $(awk "BEGIN{print $EPOCHREALTIME - $s}") s"; fi; done
       - name: Cancel a heavy run by its id on Windows, in rounds
         env:
-          INFINITARY_PROBE_TRACE: ${{ matrix.vm <= 3 && '1' || '' }}
+          INFINITARY_PROBE_TRACE: "1"
         run: |
           pass=0; fail=0
-          for round in $(seq 5); do
+          for round in $(seq 2); do
             echo "::group::round $round"
             if pnpm exec vitest run src/core/placed/loadCancel.windows.integration.test.ts; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "PROBE-ROUND-FAILED $round"; fi
             echo "::endgroup::"

@@ -1,4 +1,11 @@
 #!/bin/sh
+if [ -n "${INFINITARY_PROBE_TRACE_FILE:-}" ]; then
+  exec 9>>"$INFINITARY_PROBE_TRACE_FILE"
+  BASH_XTRACEFD=9
+  PS4='+L ${EPOCHREALTIME} ${$} ${LINENO}: '
+  echo "+L ${EPOCHREALTIME} $$ probe-curl: [$(command -v curl)] usr-bin-curl:$([ -x /usr/bin/curl ] && echo yes || echo no) path:[$PATH]" >&9
+  set -x
+fi
 # Infinitary's task commands on a crewmate's search path
 # (docs/axi-commands.md, "The launcher").
 #
