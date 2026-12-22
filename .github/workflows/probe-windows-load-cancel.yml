@@ -65,16 +65,24 @@ jobs:
         run: pnpm exec vitest run src/main/windowsPowerShell.integration.test.ts
       - name: Find a heavy run's job after the app that made it exits
         run: pnpm exec vitest run src/core/placed/windowsJobRestart.integration.test.ts
-      - name: Defender and curl on this machine
-        shell: pwsh
+      - name: Cold start of the image's Git Bash (machines 1-6)
+        if: ${{ matrix.vm <= 6 }}
         run: |
-          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, OnAccessProtectionEnabled, BehaviorMonitorEnabled | Format-List
-          (Get-MpPreference).ExclusionPath
-          Get-Command curl.exe -All | Select-Object Source
-      - name: Warm curl (half the machines)
+          g="/c/Program Files/Git"
+          for i in 1 2 3; do s=$EPOCHREALTIME; "$g/bin/bash.exe" -c 'sh -c : ; curl --version >/dev/null; /usr/bin/sleep 0' ; echo "PROBE-COLD-START $i took $(awk "BEGIN{print $EPOCHREALTIME - $s}") s"; done
+      - name: Cold reads of the image's Git files (machines 7-12)
         if: ${{ matrix.vm > 6 }}
         run: |
-          for c in /usr/bin/curl /mingw64/bin/curl /c/Windows/System32/curl.exe; do if [ -x "$c" ]; then s=$EPOCHREALTIME; "$c" --version | head -1; echo "$c took $(awk "BEGIN{print $EPOCHREALTIME - $s}") s"; fi; done
+          g="/c/Program Files/Git"
+          for pass in cold warm; do
+            total=$EPOCHREALTIME
+            for f in bin/bash.exe usr/bin/bash.exe usr/bin/msys-2.0.dll usr/bin/sh.exe usr/bin/sleep.exe usr/bin/msys-readline8.dll usr/bin/msys-ncursesw6.dll ucrt64/bin/curl.exe ucrt64/bin/libcurl-4.dll ucrt64/bin/libcrypto-3-x64.dll ucrt64/bin/libssl-3-x64.dll ucrt64/bin/libnghttp2-14.dll ucrt64/bin/libssh2-1.dll ucrt64/bin/zlib1.dll; do
+              if [ -f "$g/$f" ]; then s=$EPOCHREALTIME; cat "$g/$f" >/dev/null; echo "PROBE-READ $pass $f $(stat -c %s "$g/$f") bytes $(awk "BEGIN{print $EPOCHREALTIME - $s}") s"; else echo "PROBE-READ $pass $f missing"; fi
+            done
+            echo "PROBE-READ-TOTAL $pass $(awk "BEGIN{print $EPOCHREALTIME - $total}") s"
+          done
+          for i in 1 2; do s=$EPOCHREALTIME; "$g/bin/bash.exe" -c 'sh -c : ; curl --version >/dev/null; /usr/bin/sleep 0' ; echo "PROBE-COLD-START after-reads $i took $(awk "BEGIN{print $EPOCHREALTIME - $s}") s"; done
+          ls "$g/ucrt64/bin" | head -80
       - name: Cancel a heavy run by its id on Windows, in rounds
         env:
           INFINITARY_PROBE_TRACE: "1"
