@@ -1,4 +1,10 @@
 #!/bin/bash
+if [ -n "${INFINITARY_PROBE_TRACE_FILE:-}" ]; then
+  exec {__probe_fd}>>"$INFINITARY_PROBE_TRACE_FILE"
+  BASH_XTRACEFD=$__probe_fd
+  PS4='+ ${EPOCHREALTIME} ${$}:${BASHPID} ${LINENO}: '
+  set -x
+fi
 # The native half of infinitary-load-axi. No program or environment crosses
 # the task channel: the admitted group execs the caller's original argv here.
 # Bash's job-control group works without a terminal on macOS and Linux.

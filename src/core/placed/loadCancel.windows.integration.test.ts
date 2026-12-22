@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { ResourceObservation } from "@shared/resources";
@@ -55,12 +55,28 @@ const reading: ResourceObservation = {
 
 let entry: string;
 const stops: (() => unknown)[] = [];
+let traceFile: string | undefined;
+let caseStart = 0;
+const stamp = () => `${new Date().toISOString()} +${Math.round(performance.now() - caseStart)}ms`;
+function dumpTrace(when: string) {
+  if (!traceFile) return;
+  let text = "";
+  try { text = readFileSync(traceFile, "utf8"); } catch { text = "(no trace file)"; }
+  console.info(`PROBE-TRACE ${when} ${stamp()}\n${text}`);
+}
 beforeAll(async () => {
   if (windows) entry = await bundleAxiProcess();
 }, 120_000);
 afterEach(async () => {
-  for (const stop of stops.splice(0).reverse()) await stop();
-});
+  dumpTrace("before-cleanup");
+  const cleanup = (async () => {
+    for (const stop of stops.splice(0).reverse()) await stop();
+  })();
+  const done = await Promise.race([cleanup.then(() => "done"), new Promise((r) => setTimeout(() => r("stuck"), 8_000))]);
+  console.info(`PROBE-CLEANUP ${done} ${stamp()}`);
+  dumpTrace("after-cleanup");
+  traceFile = undefined;
+}, 20_000);
 
 /**
  * A run of `file` (written with `text`) through the load command in Git Bash, as a
@@ -70,6 +86,9 @@ async function started(file: string, text: string, command: (file: string) => st
   const bash = windowsBash();
   if (!bash) throw new Error("this Windows has no Git Bash");
   const dir = scratchDir("infinitary-windows-cancel-");
+  caseStart = performance.now();
+  traceFile = join(dir, "wrapper-trace.log");
+  if (process.env.INFINITARY_PROBE_TRACE) process.env.INFINITARY_PROBE_TRACE_FILE = traceFile;
   const line = new LoadLine({ stateFile: join(dir, "load.json") });
   // The line refuses a reading older than its limit, and opening the channel and starting
   // Git Bash on a busy computer can take longer than that.
@@ -98,11 +117,14 @@ async function started(file: string, text: string, command: (file: string) => st
   );
   let output = "";
   let errors = "";
+  console.info(`PROBE-SPAWNED ${file} ${stamp()}`);
   child.stdout?.on("data", (chunk) => {
     output += chunk.toString();
+    console.info(`PROBE-STDOUT ${stamp()} ${JSON.stringify(chunk.toString())}`);
   });
   child.stderr?.on("data", (chunk) => {
     errors += chunk.toString();
+    console.info(`PROBE-STDERR ${stamp()} ${JSON.stringify(chunk.toString())}`);
   });
   const ended = once(child, "exit").then(([code]) => code as number | null);
   // A case that fails before its cancel still ends what its run started, through the
@@ -169,7 +191,9 @@ describe.skipIf(!windows)("a heavy run its task cancels on Windows", () => {
       expect(await run.load(["cancel", held.id])).toContain(
         `cancelled: ${held.id}\nwas: running\nsignal: TERM`,
       );
+      console.info(`PROBE-CANCELLED ${stamp()}`);
       const code = await run.ended;
+      console.info(`PROBE-ENDED ${code} ${stamp()}`);
       // The exit can come before the wrapper's last output arrives.
       await expect.poll(run.errors).toMatch(PEAK_LAST);
       const errors = run.errors();
